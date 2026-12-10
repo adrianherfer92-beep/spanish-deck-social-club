@@ -246,7 +246,7 @@ export const getRanking = createServerFn({ method: "POST" })
     const sb = await admin();
     const userId = await optionalUserId();
     if (data.scope === "friends") {
-      if (!userId) return { needsAuth: true, rows: [] as Row[], me: null };
+      if (!userId) return { needsAuth: true, rows: [] as Row[], me: null as null };
       const { data: myRooms } = await sb.from("room_players").select("room_id").eq("user_id", userId);
       const roomIds = [...new Set((myRooms ?? []).map((r) => r.room_id))];
       let ids = [userId];
@@ -255,13 +255,17 @@ export const getRanking = createServerFn({ method: "POST" })
         ids = [...new Set([userId, ...(mates ?? []).map((m) => m.user_id as string)])];
       }
       const { data: rows } = await sb.from("profiles").select("id, username, points, games_played, wins, avatar_seed").in("id", ids).order("points", { ascending: false });
-      return { needsAuth: false, rows: (rows ?? []) as Row[], me: userId };
+      return { needsAuth: false, rows: publicRows(rows ?? [], userId), me: null };
     }
     const { data: rows } = await sb.from("profiles").select("id, username, points, games_played, wins, avatar_seed").order("points", { ascending: false }).limit(50);
-    return { needsAuth: false, rows: (rows ?? []) as Row[], me: userId };
+    return { needsAuth: false, rows: publicRows(rows ?? [], userId), me: null };
   });
 
-type Row = { id: string; username: string; points: number; games_played: number; wins: number; avatar_seed: string | null };
+type Row = { key: string; isMe: boolean; username: string; points: number; games_played: number; wins: number; avatar_seed: string };
+// El ranking es público, pero nunca expone identificadores de cuenta.
+function publicRows(rows: { id: string; username: string; points: number; games_played: number; wins: number; avatar_seed: string | null }[], me: string | null): Row[] {
+  return rows.map((r, i) => ({ key: `${i}-${r.username}`, isMe: r.id === me, username: r.username, points: r.points, games_played: r.games_played, wins: r.wins, avatar_seed: resolvedAvatarSeed(r.id, r.avatar_seed) }));
+}
 
 export const skipTurn = createServerFn({ method: "POST" })
   .inputValidator(z.object({ code: z.string(), token: z.string() }))
@@ -341,6 +345,20 @@ async function fetchGiphy(path: string, params: Record<string, string> = {}) {
   return response.json() as Promise<{ data: any }>;
 }
 
+async function gifHmac(gif: Gif) {
+  const secret = process.env.UDC_GIPHY_API_KEY;
+  if (!secret) throw new Error("GIPHY no está conectado");
+  const { createHmac } = await import("node:crypto");
+  return createHmac("sha256", `timba-gif:${secret}`).update(`${gif.id}\n${gif.url}\n${gif.title}`).digest();
+}
+async function signGif(gif: Gif) { return (await gifHmac(gif)).toString("hex"); }
+async function verifyGif(gif: Gif, sig: string) {
+  const { timingSafeEqual } = await import("node:crypto");
+  const expected = await gifHmac(gif);
+  const given = Buffer.from(sig, "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
 export const searchRoomGifs = createServerFn({ method: "POST" })
   .inputValidator(gifRoomSchema.extend({ query: z.string().trim().max(60) }))
   .handler(async ({ data }) => {
@@ -350,19 +368,20 @@ export const searchRoomGifs = createServerFn({ method: "POST" })
     if (error) throw new Error("No se pudo comprobar el límite");
     if (!allowed) throw new Error("Espera 3 segundos antes de otra búsqueda");
     const response = await fetchGiphy(data.query ? "/search" : "/trending", { limit: "12", rating: "g", lang: "es", ...(data.query ? { q: data.query } : {}) });
-    return (response.data as any[]).flatMap(raw => { const gif = safeGif(raw); return gif ? [gif] : []; });
+    return Promise.all((response.data as any[]).flatMap(raw => { const gif = safeGif(raw); return gif ? [gif] : []; }).map(async gif => ({ ...gif, sig: await signGif(gif) })));
   });
 
 export const sendRoomGif = createServerFn({ method: "POST" })
-  .inputValidator(gifRoomSchema.extend({ gifId: z.string().regex(/^[a-zA-Z0-9]{1,100}$/) }))
+  .inputValidator(gifRoomSchema.extend({ gif: z.object({ id: z.string().regex(/^[a-zA-Z0-9]{1,100}$/), title: z.string().max(120), url: z.string().url().max(500), sig: z.string().regex(/^[a-f0-9]{64}$/) }) }))
   .handler(async ({ data }) => {
     const { sb, room, me } = await loadRoom(data.code, data.token);
     if (!me || !chatAvailable(room.status, !!me)) throw new Error("Solo los jugadores de la mesa pueden enviar GIFs");
     const wait = gifWaitSeconds(me.gif_sent_at);
     if (wait) throw new Error(`Espera ${wait} segundos para enviar otro GIF`);
-    const raw = await fetchGiphy(`/${data.gifId}`);
-    const gif = safeGif(raw.data);
-    if (!gif) throw new Error("Este GIF no está disponible o no es apto para todos");
+    // Solo se aceptan GIFs firmados por nuestra propia búsqueda: no hay consultas a GIPHY elegidas por el visitante.
+    const { sig, ...candidate } = data.gif;
+    const gif = safeGif({ ...candidate, rating: "g", images: { fixed_width: { url: candidate.url } } });
+    if (!gif || !(await verifyGif(gif, sig))) throw new Error("Este GIF no está disponible o no es apto para todos");
     const { data: sent, error } = await sb.rpc("send_room_gif", { _player: me.id, _reaction: gif });
     if (error) throw new Error(error.message);
     if (!sent) throw new Error("Solo puedes enviar un GIF cada 30 segundos");

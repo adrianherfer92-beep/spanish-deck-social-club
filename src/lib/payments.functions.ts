@@ -80,12 +80,10 @@ export const checkGamePayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ environment: environmentSchema, sessionId: z.string().startsWith("cs_").max(300) }))
   .handler(async ({ data, context }) => {
-    const { createStripeClient, getStripeErrorMessage } = await import("./stripe.server");
-    try {
-      const session = await createStripeClient(data.environment).checkout.sessions.retrieve(data.sessionId);
-      if (session.metadata?.userId !== context.userId) throw new Error("Compra no disponible");
-      const { fulfillRoomPurchase } = await import("./room-billing.server");
-      const paid = await fulfillRoomPurchase(session, data.environment);
-      return { paid, status: session.status };
-    } catch (error) { return { error: getStripeErrorMessage(error) }; }
+    // Solo lee el pedido propio; el pago lo confirma únicamente el webhook firmado de Stripe.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: order, error } = await supabaseAdmin.from("room_purchases").select("status").eq("session_id", data.sessionId).eq("environment", data.environment).eq("user_id", context.userId).maybeSingle();
+    if (error) return { error: "No se pudo comprobar el pago" };
+    if (!order) return { error: "Compra no disponible" };
+    return { paid: order.status === "paid", status: order.status };
   });
