@@ -246,7 +246,7 @@ export const getRanking = createServerFn({ method: "POST" })
     const sb = await admin();
     const userId = await optionalUserId();
     if (data.scope === "friends") {
-      if (!userId) return { needsAuth: true, rows: [] as Row[], me: null };
+      if (!userId) return { needsAuth: true, rows: [] as Row[], me: null as null };
       const { data: myRooms } = await sb.from("room_players").select("room_id").eq("user_id", userId);
       const roomIds = [...new Set((myRooms ?? []).map((r) => r.room_id))];
       let ids = [userId];
@@ -255,13 +255,17 @@ export const getRanking = createServerFn({ method: "POST" })
         ids = [...new Set([userId, ...(mates ?? []).map((m) => m.user_id as string)])];
       }
       const { data: rows } = await sb.from("profiles").select("id, username, points, games_played, wins, avatar_seed").in("id", ids).order("points", { ascending: false });
-      return { needsAuth: false, rows: (rows ?? []) as Row[], me: userId };
+      return { needsAuth: false, rows: publicRows(rows ?? [], userId), me: null };
     }
     const { data: rows } = await sb.from("profiles").select("id, username, points, games_played, wins, avatar_seed").order("points", { ascending: false }).limit(50);
-    return { needsAuth: false, rows: (rows ?? []) as Row[], me: userId };
+    return { needsAuth: false, rows: publicRows(rows ?? [], userId), me: null };
   });
 
-type Row = { id: string; username: string; points: number; games_played: number; wins: number; avatar_seed: string | null };
+type Row = { key: string; isMe: boolean; username: string; points: number; games_played: number; wins: number; avatar_seed: string };
+// El ranking es público, pero nunca expone identificadores de cuenta.
+function publicRows(rows: { id: string; username: string; points: number; games_played: number; wins: number; avatar_seed: string | null }[], me: string | null): Row[] {
+  return rows.map((r, i) => ({ key: `${i}-${r.username}`, isMe: r.id === me, username: r.username, points: r.points, games_played: r.games_played, wins: r.wins, avatar_seed: resolvedAvatarSeed(r.id, r.avatar_seed) }));
+}
 
 export const skipTurn = createServerFn({ method: "POST" })
   .inputValidator(z.object({ code: z.string(), token: z.string() }))
