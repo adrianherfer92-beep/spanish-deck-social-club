@@ -25,6 +25,7 @@ export type Database = {
           room_id: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           game: string
@@ -65,6 +66,7 @@ export type Database = {
           report_id: string
           until_at: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -101,6 +103,7 @@ export type Database = {
           until_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           id?: string
           player_id?: string | null
@@ -140,6 +143,7 @@ export type Database = {
           target_player_id: string
           target_user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           comment?: string
           created_at?: string
@@ -179,6 +183,7 @@ export type Database = {
           room_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -223,6 +228,7 @@ export type Database = {
           username: string
           wins: number
         }
+        ComputedFields: never
         Insert: {
           avatar_seed?: string | null
           created_at?: string
@@ -256,6 +262,7 @@ export type Database = {
           room_id: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           created_at?: string
@@ -311,6 +318,7 @@ export type Database = {
           room_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           day: string
@@ -363,6 +371,7 @@ export type Database = {
           token: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           chat_sent_at?: string | null
           gif_reaction?: Json | null
@@ -412,6 +421,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount_cents?: number
           consumed_at?: string | null
@@ -456,6 +466,7 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -490,6 +501,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -512,9 +524,18 @@ export type Database = {
         Returns: undefined
       }
       claim_giphy_search: { Args: { _player: string }; Returns: boolean }
-      cleanup_abandoned_rooms: { Args: never; Returns: undefined }
-      cleanup_moderation: { Args: never; Returns: undefined }
-      cleanup_room_chat: { Args: never; Returns: undefined }
+      cleanup_abandoned_rooms: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      cleanup_moderation: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      cleanup_room_chat: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       confirm_room_purchase: {
         Args: {
           _environment: string
