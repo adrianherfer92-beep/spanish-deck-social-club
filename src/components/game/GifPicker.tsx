@@ -10,7 +10,7 @@ import { searchRoomGifs, sendRoomGif } from "@/lib/rooms.functions";
 export function GifPicker({ code, token, sentAt, serverNow, enabled, onSent }: { code: string; token: string; sentAt: string | null; serverNow: string; enabled: boolean; onSent: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [gifs, setGifs] = useState<Gif[]>([]);
+  const [gifs, setGifs] = useState<(Gif & { sig: string })[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
@@ -26,9 +26,9 @@ export function GifPicker({ code, token, sentAt, serverNow, enabled, onSent }: {
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
-  const pick = async (gif: Gif) => {
+  const pick = async (gif: Gif & { sig: string }) => {
     setBusy(true); setError("");
-    try { await send({ data: { code, token, gifId: gif.id } }); setOpen(false); await onSent(); }
+    try { await send({ data: { code, token, gif } }); setOpen(false); await onSent(); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
